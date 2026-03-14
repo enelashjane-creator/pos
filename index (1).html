@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Saint Anthony Hardware POS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font-family:Arial;background:#f4f6fb;margin:0;}
+header{background:#1f2937;color:white;padding:15px;text-align:center;font-size:22px;}
+.container{width:1000px;margin:auto;margin-top:20px;}
+.card{background:white;padding:20px;border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.15);margin-bottom:20px;}
+.hidden{display:none;}
+input,select{padding:8px;margin:5px;}
+button{padding:8px 15px;border:none;background:#2563eb;color:white;border-radius:6px;cursor:pointer;}
+button:hover{background:#1e40af;}
+.products{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+.product{border:1px solid #ddd;padding:10px;border-radius:8px;}
+table{width:100%;border-collapse:collapse;}
+th,td{border:1px solid #ddd;padding:8px;text-align:center;}
+th{background:#2563eb;color:white;}
+.receipt{border:1px dashed black;padding:10px;width:300px;}
+</style>
+</head>
+<body>
+<header>Saint Anthony Merchandise POS</header>
+<div class="container">
+
+<!-- LOGIN -->
+<div class="card" id="loginPage">
+<h3>Login</h3>
+<select id="role">
+<option value="cashier">Cashier</option>
+<option value="admin">Admin</option>
+</select>
+<input id="username" placeholder="Username">
+<input id="password" type="password" placeholder="Password">
+<br>
+<button onclick="login()">Login</button>
+<button onclick="showSignup()">Cashier Sign Up</button>
+<p id="msg" style="color:red"></p>
+</div>
+
+<!-- SIGNUP -->
+<div class="card hidden" id="signupPage">
+<h3>Create Cashier Account</h3>
+<input id="newUser" placeholder="Username">
+<input id="newPass" type="password" placeholder="Password (8 chars)">
+<br>
+<button onclick="signup()">Create</button>
+<button onclick="backLogin()">Back</button>
+<p id="signupMsg" style="color:red"></p>
+</div>
+
+<!-- ADMIN PANEL -->
+<div class="card hidden" id="adminPanel">
+<h3>Add Product</h3>
+<input id="pname" placeholder="Product name" onkeyup="detectCategory()">
+<input id="pcategory" placeholder="Category (auto)" readonly>
+<input id="pprice" type="number" placeholder="Price">
+<input id="pstock" type="number" placeholder="Stock">
+<button onclick="addProduct()">Add Product</button>
+
+<h3>Inventory</h3>
+<div id="inventory"></div>
+
+<h3>Deleted Products Bin</h3>
+<div id="deletedBin"></div>
+
+<br>
+<button onclick="viewReport()">Sales Report</button>
+<button onclick="logout()">Logout</button>
+</div>
+
+<!-- POS -->
+<div class="card hidden" id="posPage">
+<h3>Products</h3>
+<input id="search" placeholder="Search product" onkeyup="showProducts()">
+<div id="products" class="products"></div>
+
+<h3>Cart</h3>
+<table>
+<tr><th>Product</th><th>Qty</th><th>Total</th></tr>
+<tbody id="cart"></tbody>
+</table>
+<h3>Total ₱ <span id="total">0</span></h3>
+<input id="payment" type="number" placeholder="Payment">
+<button onclick="finishSale()">Finish Sale</button>
+<h3>Change ₱ <span id="change">0</span></h3>
+<button onclick="logout()">Logout</button>
+</div>
+
+<!-- RECEIPT -->
+<div class="card hidden" id="receiptPage">
+<h3>Receipt</h3>
+<div id="receipt" class="receipt"></div>
+<br>
+<button onclick="printReceipt()">Print Receipt</button>
+<button onclick="backPOS()">Back</button>
+</div>
+
+<!-- SALES REPORT -->
+<div class="card hidden" id="reportPage">
+<h3>Sales Report</h3>
+<div id="report"></div>
+<button onclick="backAdmin()">Back</button>
+</div>
+
+</div>
+
+<script>
+// DATA
+let products = JSON.parse(localStorage.getItem("products")) || []
+let deletedProducts = JSON.parse(localStorage.getItem("deletedProducts")) || []
+let cart=[]
+let total=0
+
+// CATEGORY DETECTION
+const categoryDB={
+hammer:"Tools",screwdriver:"Tools",pliers:"Tools",wrench:"Tools",
+drill:"Power Tools",grinder:"Power Tools",saw:"Power Tools",
+nails:"Fasteners",screws:"Fasteners",bolts:"Fasteners",
+faucet:"Plumbing",pipe:"Plumbing",valve:"Plumbing",
+toilet:"Bathroom",bidet:"Bathroom",seat:"Bathroom",
+paint:"Paint",primer:"Paint",roller:"Paint",
+wire:"Electrical",switch:"Electrical",bulb:"Electrical",
+glue:"Adhesives",sealant:"Adhesives",epoxy:"Adhesives",
+ladder:"Construction",cement:"Construction",tile:"Construction"
+}
+
+// DETECT CATEGORY
+function detectCategory(){
+let name=document.getElementById("pname").value.toLowerCase()
+let cat="Misc"
+for(let key in categoryDB){if(name.includes(key)){cat=categoryDB[key]}}
+document.getElementById("pcategory").value=cat
+}
+
+// SIGNUP
+function signup(){
+  let username=document.getElementById("newUser").value.trim()
+  let password=document.getElementById("newPass").value.trim()
+  let msg=document.getElementById("signupMsg")
+  if(username==="" || password===""){msg.innerText="Username & password required";return;}
+  if(password.length!==8){msg.innerText="Password must be exactly 8 chars";return;}
+  localStorage.setItem("cashierUser",username)
+  localStorage.setItem("cashierPass",password)
+  msg.style.color="green"
+  msg.innerText="Cashier account created! Now login."
+}
+
+// LOGIN
+function login(){
+  let role=document.getElementById("role").value
+  let user=document.getElementById("username").value.trim()
+  let pass=document.getElementById("password").value.trim()
+  let msg=document.getElementById("msg")
+  if(role==="admin"){
+    if(user==="admin00" && pass==="administrator00"){
+      document.getElementById("loginPage").classList.add("hidden")
+      document.getElementById("adminPanel").classList.remove("hidden")
+      msg.innerText=""
+      showInventory()
+      showDeleted()
+    } else { msg.innerText="Wrong admin credentials" }
+  } else {
+    let u=localStorage.getItem("cashierUser")
+    let p=localStorage.getItem("cashierPass")
+    if(user===u && pass===p){
+      document.getElementById("loginPage").classList.add("hidden")
+      document.getElementById("posPage").classList.remove("hidden")
+      msg.innerText=""
+      showProducts()
+    } else { msg.innerText="Cashier not found or wrong password" }
+  }
+}
+
+// SHOW/HIDE PAGES
+function showSignup(){
+  document.getElementById("loginPage").classList.add("hidden")
+  document.getElementById("signupPage").classList.remove("hidden")
+  document.getElementById("signupMsg").innerText=""
+}
+function backLogin(){
+  document.getElementById("signupPage").classList.add("hidden")
+  document.getElementById("loginPage").classList.remove("hidden")
+  document.getElementById("msg").innerText=""
+}
+function logout(){location.reload()}
+
+// ADMIN FUNCTIONS
+function addProduct(){
+  let pname=document.getElementById("pname").value
+  let pcat=document.getElementById("pcategory").value
+  let pprice=Number(document.getElementById("pprice").value)
+  let pstock=Number(document.getElementById("pstock").value)
+  if(!pname || !pcat || !pprice || !pstock){alert("All fields required");return;}
+  products.push({name:pname,cat:pcat,price:pprice,stock:pstock})
+  localStorage.setItem("products",JSON.stringify(products))
+  showInventory()
+  showProducts()
+}
+
+function showInventory(){
+  let html=""
+  products.forEach((p,i)=>{
+    html+=`<p>${p.name} | ${p.cat} | ₱${p.price} | Stock ${p.stock} 
+    <button onclick="deleteProduct(${i})">Delete</button></p>`
+  })
+  document.getElementById("inventory").innerHTML=html
+}
+
+function deleteProduct(i){
+  deletedProducts.push(products[i])
+  products.splice(i,1)
+  localStorage.setItem("products",JSON.stringify(products))
+  localStorage.setItem("deletedProducts",JSON.stringify(deletedProducts))
+  showInventory()
+  showDeleted()
+}
+
+function showDeleted(){
+  let html=""
+  deletedProducts.forEach((p,i)=>{
+    html+=`<p>${p.name} | ${p.cat} | ₱${p.price} | Stock ${p.stock} 
+    <button onclick="restoreProduct(${i})">Restore</button>
+    <button onclick="permanentDelete(${i})">Delete Permanently</button></p>`
+  })
+  document.getElementById("deletedBin").innerHTML=html
+}
+
+function restoreProduct(i){
+  products.push(deletedProducts[i])
+  deletedProducts.splice(i,1)
+  localStorage.setItem("products",JSON.stringify(products))
+  localStorage.setItem("deletedProducts",JSON.stringify(deletedProducts))
+  showInventory()
+  showDeleted()
+}
+
+function permanentDelete(i){
+  if(confirm("Are you sure you want to permanently delete this product?")){
+    deletedProducts.splice(i,1)
+    localStorage.setItem("deletedProducts",JSON.stringify(deletedProducts))
+    showDeleted()
+  }
+}
+
+// CASHIER POS
+function showProducts(){
+  let html=""
+  let s=document.getElementById("search").value.toLowerCase()
+  products.forEach((p,i)=>{if(p.name.toLowerCase().includes(s)){
+    html+=`<div class="product"><h4>${p.name}</h4><p>${p.cat}</p><p>₱${p.price}</p><p>Stock ${p.stock}</p><button onclick="addCart(${i})">Add</button></div>`}})
+  document.getElementById("products").innerHTML=html
+}
+
+function addCart(i){
+  let p=products[i]
+  if(p.stock<=0){alert("Out of stock");return}
+  cart.push({name:p.name,price:p.price})
+  p.stock--
+  total+=p.price
+  updateCart()
+}
+
+function updateCart(){
+  let html=""
+  cart.forEach(c=>{html+=`<tr><td>${c.name}</td><td>1</td><td>${c.price}</td></tr>`})
+  document.getElementById("cart").innerHTML=html
+  document.getElementById("total").innerText=total
+  localStorage.setItem("products",JSON.stringify(products))
+}
+
+// FINISH SALE / RECEIPT
+function finishSale(){
+  let pay = Number(document.getElementById("payment").value)
+  if(pay < total){alert("Insufficient payment!"); return}
+  let text="Saint Anthony Merchandise\n\n"
+  cart.forEach(c=>{text+=`${c.name} ₱${c.price}\n`})
+  text+=`\nTotal ₱${total}\nPayment ₱${pay}\nChange ₱${pay-total}`
+  document.getElementById("receipt").innerText=text
+  document.getElementById("posPage").classList.add("hidden")
+  document.getElementById("receiptPage").classList.remove("hidden")
+  saveSales(pay)
+  cart=[]
+  total=0
+  updateCart()
+}
+
+function saveSales(pay){
+  let sales=JSON.parse(localStorage.getItem("sales"))||{}
+  let day=new Date().toLocaleDateString()
+  if(!sales[day]) sales[day]=0
+  sales[day]+=pay
+  localStorage.setItem("sales",JSON.stringify(sales))
+}
+
+// PRINT RECEIPT
+function printReceipt(){window.print()}
+
+// REPORT
+function viewReport(){
+  document.getElementById("adminPanel").classList.add("hidden")
+  document.getElementById("reportPage").classList.remove("hidden")
+  let sales=JSON.parse(localStorage.getItem("sales"))||{}
+  let html=""
+  for(let d in sales){html+=`<p>${d} ₱${sales[d]}</p>`}
+  document.getElementById("report").innerHTML=html
+}
+
+function backAdmin(){document.getElementById("reportPage").classList.add("hidden");document.getElementById("adminPanel").classList.remove("hidden")}
+function backPOS(){document.getElementById("receiptPage").classList.add("hidden");document.getElementById("posPage").classList.remove("hidden")}
+</script>
+</body>
+</html>
